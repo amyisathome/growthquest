@@ -14,7 +14,6 @@ let pendingPhotoData = null;
 // 이벤트 팝업 큐
 let eventQueue = [];
 let eventShowing = false;
-let dailyAllClearFiredDate = null;
 
 // ═══════════════════════════════════════
 // PERSISTENCE (Firebase)
@@ -32,6 +31,7 @@ async function loadState() {
       saveState();
     }
     STATE._meta = STATE._meta || { migrations: [] };
+    cleanupDuplicateRecordRewards();
   } else {
     try {
       const raw = localStorage.getItem('growthquest_v2');
@@ -42,6 +42,32 @@ async function loadState() {
       }
     } catch(e) {}
   }
+}
+
+// 과거 버그로 같은 주에 중복 승인된 신체기록 보상(__record__)을 정리하고 초과 지급 포인트를 회수
+// 주당 첫 건만 남김 — 정리 후에는 남은 게 없어 재실행해도 안전(멱등)
+function cleanupDuplicateRecordRewards() {
+  const seenWeeks = new Set();
+  const removed = [];
+  STATE.questLog = (STATE.questLog || []).filter(l => {
+    if (l.questId !== '__record__') return true;
+    const wk = getWeekKey(l.date);
+    if (seenWeeks.has(wk)) { removed.push(l); return false; }
+    seenWeeks.add(wk);
+    return true;
+  });
+  if (removed.length === 0) return;
+
+  let deducted = 0;
+  removed.forEach(l => {
+    deducted += l.pointsAwarded || 0;
+    if (l._fid) fbRemoveQuestLog(l._fid);
+    else if (l.timestamp) fbRemoveQuestLogByTimestamp(l.timestamp);
+  });
+  STATE.profile.points = Math.max(0, (STATE.profile.points || 0) - deducted);
+  STATE.profile.totalEarnedPoints = Math.max(0, (STATE.profile.totalEarnedPoints || 0) - deducted);
+  saveState();
+  console.log(`[정리] 중복 신체기록 보상 ${removed.length}건 제거, ${deducted}P 회수`);
 }
 
 // ═══════════════════════════════════════
@@ -104,8 +130,11 @@ function finishOnboard() {
 // ═══════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════
+function toLocalDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
 function today() {
-  return new Date().toISOString().slice(0,10);
+  return toLocalDateStr(new Date());
 }
 function todayLabel() {
   const d = new Date();
@@ -189,9 +218,12 @@ function getDailyQuests() {
   // rare는 3개 제한과 무관하게 항상 추가, 나머지 슬롯으로 warmup/core 구성
   const warmup = [QUEST_POOL.find(q => q.id === 'w2')];
   const remaining = Math.max(0, 3 - exerciseQuest.length - 1);
+  // 요일(0~6)이 아닌 날짜 기반 인덱스로 순회 — 로테이션 풀 전체가 빠짐없이 등장하도록
+  const coreRotation = QUEST_POOL.filter(q => q.cat === 'core' && q.id !== 'c1');
+  const dayIdx = Math.floor(new Date(t).getTime() / 86400000);
   const corePool = [
     QUEST_POOL.find(q => q.id === 'c1'),
-    ...[QUEST_POOL.filter(q => q.cat === 'core' && q.id !== 'c1')[dow % 6]].filter(Boolean),
+    ...[coreRotation[dayIdx % coreRotation.length]].filter(Boolean),
   ];
   const core = corePool.slice(0, remaining);
 
@@ -221,7 +253,7 @@ function updateStreak() {
 
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
-  const yStr = yesterday.toISOString().slice(0,10);
+  const yStr = toLocalDateStr(yesterday);
 
   if (STATE.profile.lastActiveDate === yStr) {
     STATE.profile.streak = (STATE.profile.streak || 0) + 1;
@@ -235,11 +267,12 @@ function checkWeeklyCycle() {
   const now = new Date();
   const monday = new Date(now);
   monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  const weekStart = monday.toISOString().slice(0,10);
+  const weekStart = toLocalDateStr(monday);
 
   if (STATE.weekCycle.startDate !== weekStart) {
     STATE.weekCycle = {startDate: weekStart, completedDays: [], weeklyRewardPending: false, weeklyRewardClaimed: false, weeklyBonusUsed: false};
     STATE.profile.currentNickname = null;
+    saveState();
   }
 
   const t = today();
@@ -354,10 +387,10 @@ function checkBodyRecordReminder() {
   const cycleStartOffset = Math.floor(diff / 7) * 7;
   const cycleStartDate = new Date(cycleStart);
   cycleStartDate.setDate(cycleStartDate.getDate() + cycleStartOffset);
-  const cycleStartStr = cycleStartDate.toISOString().slice(0, 10);
+  const cycleStartStr = toLocalDateStr(cycleStartDate);
   const cycleEndDate = new Date(cycleStartDate);
   cycleEndDate.setDate(cycleEndDate.getDate() + 6);
-  const cycleEndStr = cycleEndDate.toISOString().slice(0, 10);
+  const cycleEndStr = toLocalDateStr(cycleEndDate);
 
   const hasRecord = (STATE.questLog||[]).some(l =>
     l.questId === '__record__' && l.date >= cycleStartStr && l.date <= cycleEndStr
@@ -399,7 +432,9 @@ function renderHomeScreen() {
 
   document.getElementById('charLvBadge').textContent = `LV.${lvInfo.lv}`;
   const charRankEl = document.getElementById('charRank');
-  if (charRankEl) charRankEl.textContent = `${lvInfo.emoji} ${lvInfo.title}`;
+  if (charRankEl) charRankEl.textContent = lvInfo.title;
+  const tierBadgeEl = document.getElementById('tierBadgeEl');
+  if (tierBadgeEl) tierBadgeEl.src = `images/badge_tier_${Math.ceil(lvInfo.lv/5)}.png`;
   document.getElementById('charNick').textContent = getDynamicNick();
 
   document.getElementById('statHeight').innerHTML = (h ? h : '0') + '<span class="sv-unit">cm</span>';
@@ -471,8 +506,9 @@ function renderHomeScreen() {
   if (allDoneEl) {
     if (totalQ > 0 && doneQ === totalQ) {
       allDoneEl.classList.remove('hidden');
-      if (dailyAllClearFiredDate !== today()) {
-        dailyAllClearFiredDate = today();
+      if (STATE.dailyAllClearDate !== today()) {
+        STATE.dailyAllClearDate = today();
+        saveState();
         pushEvent('dailyAllClear');
       }
     } else {
@@ -509,8 +545,11 @@ function makeQuestCard(q, status) {
 
   div.className = cls;
   const rareBadge = q.cat==='rare' ? '<span class="q-rare-badge">RARE</span>' : '';
+  const giveUpBtn = (q.cat === 'rare' && status === 'available')
+    ? `<button class="q-giveup-btn" onclick="event.stopPropagation();giveUpRareQuest('${q.id}')">포기</button>`
+    : '';
   div.innerHTML = `
-    <div class="q-icon cat-${q.cat}">${q.icon}</div>
+    <div class="q-icon cat-${q.cat}">${questIconHtml(q)}</div>
     <div class="q-body">
       <div style="display:flex;align-items:center;gap:5px;margin-bottom:2px;">
         <span class="q-name">${q.name}</span>${rareBadge}
@@ -521,12 +560,35 @@ function makeQuestCard(q, status) {
       </div>
       <div style="font-size:11px;color:var(--text4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${q.desc.split('\n\n')[0]}</div>
     </div>
-    <div style="text-align:right;flex-shrink:0;"><div class="q-pts">+${q.pts}P</div></div>
+    <div style="text-align:right;flex-shrink:0;"><div class="q-pts">+${q.pts}P</div>${giveUpBtn}</div>
   `;
   if (status === 'available') {
     div.onclick = () => openQuestModal(q.id);
   }
   return div;
+}
+
+// 레어 퀘스트 포기 — 캠페인을 즉시 종료하고 오늘 새 레어가 다시 뽑힐 수 있게 함
+function giveUpRareQuest(questId) {
+  if (!STATE.rareCampaign || STATE.rareCampaign.questId !== questId) return;
+  const q = QUEST_POOL.find(q => q.id === questId);
+  if (!q) return;
+
+  document.getElementById('giveUpModalTitle').textContent = `정말 "${q.name}"을(를) 포기하시겠습니까?`;
+  document.getElementById('giveUpModalMsg').textContent =
+    `이건 흔치 않은 레어 임무입니다. 지금 포기하면 ${starsStr(q.stars)} 난이도에 걸맞은 +${q.pts}P 보상이 통째로 날아가고,\n다음에 언제 다시 만날지는 아무도 모릅니다.\n\n그래도 포기하시겠습니까?`;
+
+  document.getElementById('giveUpModalConfirm').onclick = () => {
+    STATE.rareCampaign = null;
+    saveState();
+    closeGiveUpModal();
+    showToast('[시스템] 레어 임무를 포기했습니다.');
+    renderHomeScreen();
+  };
+  document.getElementById('giveUpModal').classList.remove('hidden');
+}
+function closeGiveUpModal() {
+  document.getElementById('giveUpModal').classList.add('hidden');
 }
 
 // ── 가챠 화면 ──
@@ -599,14 +661,15 @@ function getWeekStartStr(dateStr) {
   const d = new Date(dateStr);
   const dow = (d.getDay() + 6) % 7; // 0=월요일
   d.setDate(d.getDate() - dow);
-  return d.toISOString().slice(0, 10);
+  return toLocalDateStr(d);
 }
 
 function drawCharts() {
   // 주간 단위로 묶어서 평균값 표시 (한 주에 여러 기록이 있으면 평균)
   function getWeeklyAvgData(history) {
     const groups = {};
-    (history || []).forEach(h => {
+    // 연도 오타(예: 0026-07-02) 등 비정상 날짜는 차트에서 제외 — 폭 계산이 수십만 px로 튀는 것 방지
+    (history || []).filter(h => /^\d{4}-\d{2}-\d{2}$/.test(h.date) && h.date >= '2020-01-01' && h.date <= '2099-12-31').forEach(h => {
       const wk = getWeekStartStr(h.date);
       (groups[wk] = groups[wk] || []).push(h.value);
     });
@@ -672,7 +735,7 @@ function drawLineChart(svgId, data, color, showActivity, unit) {
   const dayMs = 86400000;
   const minDate = new Date(data[0].date).getTime();
   const maxDate = new Date(data[n - 1].date).getTime();
-  const spanWeeks = Math.max(1, Math.round((maxDate - minDate) / (dayMs * 7)));
+  const spanWeeks = Math.min(520, Math.max(1, Math.round((maxDate - minDate) / (dayMs * 7)))); // 10년 상한 — 이상 데이터로 SVG 폭 폭주 방지
   const innerWNeeded = spanWeeks * PX_PER_WEEK;
   const W = Math.max(containerW, padL + padR + innerWNeeded);
   const innerW = W - padL - padR, innerH = H - padT - padB;
@@ -717,17 +780,15 @@ function drawLineChart(svgId, data, color, showActivity, unit) {
     s += `<polyline points="${xs.map((x, i) => `${x},${ys[i]}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
 
-  // 데이터 포인트(클릭하면 값 표시) — 값은 점 위에, 날짜는 점 아래(너무 가까우면 생략)
+  // 데이터 포인트 — 값은 클릭했을 때만 툴팁으로 표시, 날짜는 점 아래 항상 표시(너무 가까우면 생략)
   const MIN_LABEL_GAP = 26;
   let lastLabelX = -Infinity;
   xs.forEach((x, i) => {
     const isFirst = i === 0;
     const isLast = i === n - 1;
     const anchor = isFirst ? 'start' : isLast ? 'end' : 'middle';
-    const valY = ys[i] < padT + 14 ? ys[i] + 16 : ys[i] - 8;
     s += `<circle cx="${x}" cy="${ys[i]}" r="9" fill="transparent" style="cursor:pointer;" onclick="showChartTooltip(this,'${data[i].value}${unit||''} (${data[i].label})')"/>`;
     s += `<circle cx="${x}" cy="${ys[i]}" r="${isLast ? 4 : 3}" fill="${color}" style="pointer-events:none;"/>`;
-    s += `<text x="${x}" y="${valY}" font-size="9" font-weight="700" fill="${color}" text-anchor="${anchor}">${data[i].value}</text>`;
     if (isLast || x - lastLabelX >= MIN_LABEL_GAP) {
       s += `<text x="${x}" y="${H - 6}" font-size="8" fill="#9694b8" text-anchor="${anchor}">${data[i].label}</text>`;
       lastLabelX = x;
@@ -797,7 +858,7 @@ function renderParentScreen() {
   // ① 기본 정보 (최상단)
   html += `
     <div class="char-card" style="margin-top:12px;">
-      <div class="char-title">${lvInfo.emoji} ${lvInfo.title}</div>
+      <div class="char-title">${tierBadgeHtml(lvInfo, '24px')} ${lvInfo.title}</div>
       <div class="char-nick">${getDynamicNick()}</div>
       <div class="day-row"><span>이번주 이행일</span><span>${STATE.weekCycle.completedDays.length}일 / 7일</span></div>
       <div class="progress-track"><div class="progress-fill" style="width:${weekPct}%"></div></div>
@@ -1054,6 +1115,7 @@ function compressImageSmall(dataUrl) {
 }
 
 async function submitQuest() {
+  if (submitQuest._busy) return; // 업로드 대기 중 재탭으로 인한 중복 제출 방지
   if (!activeQuestId) return;
   const q = QUEST_POOL.find(q=>q.id===activeQuestId);
   if (!q) return;
@@ -1063,6 +1125,14 @@ async function submitQuest() {
     return;
   }
 
+  // 같은 퀘스트가 이미 오늘 대기 중이면 중복 생성하지 않음
+  if ((STATE.pendingApprovals||[]).some(p => p.questId === activeQuestId && p.date === today())) {
+    closeQuestModal();
+    showToast('[시스템] 이미 검토 대기 중인 보고입니다.');
+    return;
+  }
+
+  submitQuest._busy = true;
   try {
     const approvalId = Date.now().toString();
     let photoUrl = null;
@@ -1094,6 +1164,7 @@ async function submitQuest() {
   } catch(e) {
     console.error('[submitQuest] 오류:', e);
   } finally {
+    submitQuest._busy = false;
     closeQuestModal();
     showToast('[시스템] 과업 완수 보고서가 제출되었습니다. 상급자 검토를 대기하십시오.');
     renderHomeScreen();
@@ -1118,6 +1189,19 @@ function showPhotoModal(approvalId) {
 }
 function closePhotoModal() {
   document.getElementById('photoModal').classList.add('hidden');
+}
+
+// 포인트 획득 후 레벨업이 발생했으면 pendingEvents에 팝업 예약
+// (부모 화면에서 벗어나 홈 화면이 렌더링될 때 flushPendingEvents로 표시됨)
+function queueLevelUpEvent(prevPts) {
+  const lvEvent = getLevelUpEventType(prevPts, STATE.profile.totalEarnedPoints || 0);
+  if (!lvEvent) return;
+  STATE.pendingEvents = STATE.pendingEvents || [];
+  if (lvEvent.type === 'tierUp') {
+    STATE.pendingEvents.push({ type: 'tierUp', vars: { nextLevelTitle: lvEvent.nextLevelTitle, nextLevelRank: lvEvent.nextLevelRank, tier: lvEvent.tier } });
+  } else {
+    STATE.pendingEvents.push({ type: 'subLevelUp', vars: { nextLv: lvEvent.nextLv } });
+  }
 }
 
 function approveQuest(approvalId) {
@@ -1154,15 +1238,7 @@ function approveQuest(approvalId) {
     }
   }
 
-  const lvEvent = getLevelUpEventType(prevPts, STATE.profile.totalEarnedPoints);
-  if (lvEvent) {
-    STATE.pendingEvents = STATE.pendingEvents || [];
-    if (lvEvent.type === 'tierUp') {
-      STATE.pendingEvents.push({ type: 'tierUp', vars: { nextLevelTitle: lvEvent.nextLevelTitle, nextLevelRank: lvEvent.nextLevelRank, tier: lvEvent.tier } });
-    } else {
-      STATE.pendingEvents.push({ type: 'subLevelUp', vars: { nextLv: lvEvent.nextLv } });
-    }
-  }
+  queueLevelUpEvent(prevPts);
   if (q.cat === 'rare') {
     STATE.pendingEvents = STATE.pendingEvents || [];
     STATE.pendingEvents.push({ type: 'rareQuestClear', vars: { questName: q.name, points: pts, stars: q.stars } });
@@ -1193,16 +1269,31 @@ function approveRecord(approvalId) {
   const approval = STATE.pendingApprovals[idx];
   const pts = approval.pts || 0;
 
+  // 같은 주에 이미 승인된 기록 보상이 있으면 포인트 없이 대기 건만 제거 (중복 지급 방지)
+  const weekKey = getWeekKey(approval.date);
+  const alreadyRewarded = (STATE.questLog||[]).some(l => l.questId === '__record__' && getWeekKey(l.date) === weekKey);
+  if (alreadyRewarded) {
+    fbRemovePendingApproval(approval.id);
+    STATE.pendingApprovals.splice(idx, 1);
+    saveState();
+    showToast('[시스템] 이번 주 기록 보상은 이미 지급되어 중복 건은 지급 없이 처리했습니다.');
+    renderParentScreen();
+    renderTopbar();
+    return;
+  }
+
   const recordEntry = {date: approval.date, questId:'__record__', pointsAwarded:pts, timestamp:Date.now()};
   STATE.questLog = STATE.questLog || [];
   STATE.questLog.push(recordEntry);
   fbAddQuestLog(recordEntry);
 
+  const prevPts = STATE.profile.totalEarnedPoints || 0;
   STATE.profile.points = (STATE.profile.points||0) + pts;
   STATE.profile.totalEarnedPoints = (STATE.profile.totalEarnedPoints||0) + pts;
   fbRemovePendingApproval(approval.id);
   STATE.pendingApprovals.splice(idx, 1);
 
+  queueLevelUpEvent(prevPts);
   saveState();
   pushEvent('reportSubmitted', { points: pts });
   showToast(`[시스템] 신체 기록 보상이 승인되었습니다. +${pts}P가 반영됩니다.`);
@@ -1311,8 +1402,10 @@ function openGacha() {
     icon = m.icon; title = m.title; msg = m.msg;
   }
 
+  const prevPts = STATE.profile.totalEarnedPoints || 0;
   STATE.profile.points = (STATE.profile.points||0) + pts;
   STATE.profile.totalEarnedPoints = (STATE.profile.totalEarnedPoints||0) + pts;
+  queueLevelUpEvent(prevPts);
   STATE.rewardHistory = STATE.rewardHistory || [];
   const rewardName = physicalReward ? physicalReward.name : `보급품 도착 — ${title}`;
   const rewardIcon = physicalReward ? physicalReward.icon : icon;
@@ -1340,8 +1433,10 @@ function closeGachaModal() {
 
 function claimWeeklyReward() {
   const pts = 500;
+  const prevPts = STATE.profile.totalEarnedPoints || 0;
   STATE.profile.points = (STATE.profile.points||0) + pts;
   STATE.profile.totalEarnedPoints = (STATE.profile.totalEarnedPoints||0) + pts;
+  queueLevelUpEvent(prevPts);
   STATE.weekCycle.weeklyRewardClaimed = true;
   STATE.weekCycle.weeklyRewardPending = false;
   STATE.gachaQueue = (STATE.gachaQueue||0) + 3;
@@ -1377,16 +1472,22 @@ function purchaseItem(itemId) {
 // RECORD SAVE
 // ═══════════════════════════════════════
 async function saveRecord() {
+  if (saveRecord._busy) return; // 저장 중 재탭으로 인한 중복 제출 방지
   const date = document.getElementById('inDate').value;
   const h = parseFloat(document.getElementById('inHeight').value);
   const w = parseFloat(document.getElementById('inWeight').value);
   const toast = document.getElementById('toast');
 
   if (!date) { toast.style.color='var(--red)'; toast.textContent='날짜를 입력해주세요'; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2020-01-01' || date > today()) {
+    toast.style.color='var(--red)'; toast.textContent='날짜를 다시 확인해주세요 (미래·과거 연도 불가)'; return;
+  }
   if (isNaN(h) && isNaN(w)) { toast.style.color='var(--red)'; toast.textContent='키 또는 몸무게를 입력해주세요'; return; }
-  if (!isNaN(h) && (h <= 0 || h >= 200)) { toast.style.color='var(--red)'; toast.textContent='키는 200cm 미만으로 입력해주세요'; return; }
-  if (!isNaN(w) && (w <= 0 || w >= 100)) { toast.style.color='var(--red)'; toast.textContent='몸무게는 100kg 미만으로 입력해주세요'; return; }
+  if (!isNaN(h) && (h < 50 || h >= 200)) { toast.style.color='var(--red)'; toast.textContent='키는 50~200cm 사이로 입력해주세요'; return; }
+  if (!isNaN(w) && (w < 5 || w >= 100)) { toast.style.color='var(--red)'; toast.textContent='몸무게는 5~100kg 사이로 입력해주세요'; return; }
 
+  saveRecord._busy = true;
+  try {
   if (!isNaN(h) && h > 0) {
     STATE.heightHistory = STATE.heightHistory||[];
     STATE.heightHistory = STATE.heightHistory.filter(e=>e.date!==date);
@@ -1437,6 +1538,9 @@ async function saveRecord() {
   renderReportScreen();
   setTimeout(drawCharts, 50);
   renderTopbar();
+  } finally {
+    saveRecord._busy = false;
+  }
 }
 
 function getWeekKey(dateStr) {
@@ -1453,11 +1557,14 @@ function changeAvatar(input) {
   const file = input.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = e => {
-    STATE.profile.avatar = e.target.result;
+  reader.onload = async e => {
+    // Firestore 문서(1MB 한도)에 저장되므로 소형으로 압축
+    let dataUrl = e.target.result;
+    try { dataUrl = await compressImage(dataUrl, 256, 0.75); } catch(_) {}
+    STATE.profile.avatar = dataUrl;
     saveState();
     const el = document.getElementById('avatarEl');
-    if (el) el.src = e.target.result;
+    if (el) el.src = dataUrl;
   };
   reader.readAsDataURL(file);
 }
@@ -1594,7 +1701,7 @@ function showMailboxList() {
   document.getElementById('mailboxDetailView').classList.add('hidden');
 
   const list = document.getElementById('mailboxList');
-  const items = STATE.mailbox || [];
+  const items = (STATE.mailbox || []).slice(0, 7);
 
   if (items.length === 0) {
     list.innerHTML = '<div class="mailbox-empty">수신된 메시지가 없습니다</div>';

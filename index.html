@@ -58,6 +58,7 @@
           <div class="char-left">
             <div class="avatar-wrap">
               <img id="avatarEl" class="avatar-img" src="images/avatar.png" alt="캐릭터">
+              <img id="tierBadgeEl" class="tier-badge-overlay" src="" alt="티어">
             </div>
           </div>
           <div class="char-right" style="overflow:hidden;padding-left:13px;flex:1;min-width:0;">
@@ -331,6 +332,17 @@
         <button id="photoModalReject" style="flex:1;background:#c0392b;color:#fff;font-size:15px;font-weight:700;border:none;border-radius:10px;padding:10px;cursor:pointer;">✕ 거절</button>
         <button id="photoModalApprove" style="flex:2;background:linear-gradient(135deg,var(--purple),var(--violet));color:#fff;font-size:15px;font-weight:700;border:none;border-radius:10px;padding:10px;cursor:pointer;">✓ 승인</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 레어 퀘스트 포기 확인 모달 -->
+  <div class="modal-overlay center hidden" id="giveUpModal">
+    <div class="modal-box center-box" style="text-align:center;">
+      <div style="font-size:44px;margin-bottom:8px;">😱</div>
+      <div style="font-size:16px;font-weight:900;color:var(--gold);margin-bottom:10px;" id="giveUpModalTitle"></div>
+      <div style="font-size:13px;color:var(--text2);white-space:pre-line;line-height:1.7;margin-bottom:20px;" id="giveUpModalMsg"></div>
+      <button class="modal-btn primary" id="giveUpModalConfirm">그래도 포기한다</button>
+      <button class="modal-btn secondary" onclick="closeGiveUpModal()">역시 계속한다!</button>
     </div>
   </div>
 

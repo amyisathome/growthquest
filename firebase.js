@@ -84,6 +84,7 @@ function _serializeCore(state) {
     name:             p.name             || '',
     joinDate:         p.joinDate         || '',
     pin:              p.pin              || '',
+    avatar:           p.avatar           || null,
   };
   // gameState: 게임 진행 상태 전체
   const gameState = {
@@ -100,10 +101,11 @@ function _serializeCore(state) {
     currentNickname:   p.currentNickname     || null,
     todayStory:        p.todayStory          || null,
     purchasedItems:    state.purchasedItems  || [],
-    parentUnlocked:    state.parentUnlocked  || false,
+    // parentUnlocked는 세션 전용 상태 — 저장하면 재접속 시 PIN 없이 부모 화면에 진입 가능해져 저장하지 않음
     mailbox:           state.mailbox         || [],
     rareCampaign:      state.rareCampaign    || null,
     pendingEvents:     state.pendingEvents   || [],
+    dailyAllClearDate: state.dailyAllClearDate || '',
   };
   return { _v: SCHEMA_VERSION, profile, gameState };
 }
@@ -122,6 +124,7 @@ function _deserializeCore(core) {
       name:              p.name              || core.name              || '',
       joinDate:          p.joinDate          || core.joinDate          || '',
       pin:               p.pin               || core.pin               || '',
+      avatar:            p.avatar            || null,
       points:            src.points            || 0,
       totalEarnedPoints: src.totalEarnedPoints  || 0,
       totalApproved:     src.totalApproved      || 0,
@@ -136,10 +139,11 @@ function _deserializeCore(core) {
     dailyRoll:         src.dailyRoll         || (isLegacy ? (core.dailyRoll||null) : null),
     bodyReminderCycle: src.bodyReminderCycle || (isLegacy ? (core.bodyReminderCycle||'') : ''),
     purchasedItems:    src.purchasedItems    || (isLegacy ? (core.purchasedItems||[]) : []),
-    parentUnlocked:    src.parentUnlocked    || (isLegacy ? (core.parentUnlocked||false) : false),
+    parentUnlocked:    false, // 항상 잠금 상태로 시작 (저장값 무시)
     mailbox:           src.mailbox           || [],
     rareCampaign:      src.rareCampaign      || null,
     pendingEvents:     src.pendingEvents     || [],
+    dailyAllClearDate: src.dailyAllClearDate || '',
     _meta:             core._meta            || { migrations: [] },
   };
 }
@@ -207,6 +211,15 @@ async function fbLoadState() {
       byDate[data.date] = { ...(byDate[data.date]||{}), ...data };
     });
 
+    // 연도 오타 등 비정상 날짜 기록은 제외하고, 남아있는 오염 문서는 백그라운드로 삭제
+    const isValidDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s >= '2020-01-01' && s <= '2099-12-31';
+    Object.keys(byDate).forEach(date => {
+      if (!isValidDate(date)) {
+        delete byDate[date];
+        ref.collection('bodyMeasurements').doc(date).delete().catch(() => {});
+      }
+    });
+
     const heightHistory = Object.values(byDate)
       .filter(m => m.height != null)
       .map(m => ({ date: m.date, value: m.height }))
@@ -223,13 +236,36 @@ async function fbLoadState() {
       questLog:         questSnap.docs.map(d => ({ ...d.data(), _fid: d.id })),
       heightHistory,
       weightHistory,
-      pendingApprovals: pendingSnap.docs.map(d => ({ ...d.data(), id: d.id })),
+      pendingApprovals: _dedupePendingApprovals(ref, pendingSnap),
       rewardHistory:    rewardSnap.docs.map(d => ({ ...d.data(), _fid: d.id })).reverse(),
     };
   } catch(e) {
     console.error('[Firebase] 불러오기 실패:', e);
     return null;
   }
+}
+
+// 같은 퀘스트/같은 날짜(기록은 같은 날짜) 중복 대기 건 정리 — 이중 제출로 쌓인 문서는 첫 건만 남기고 삭제
+function _dedupePendingApprovals(ref, pendingSnap) {
+  const seen = new Set();
+  const result = [];
+  pendingSnap.docs.forEach(d => {
+    const p = { ...d.data(), id: d.id };
+    // type 필드 도입 전에 저장된 문서 정규화 — questId가 없으면 신체기록 건
+    // (구버전은 기록 건도 기본값 'quest'로 저장됨)
+    if (!p.questId) p.type = 'record';
+    else if (!p.type) p.type = 'quest';
+    const key = (p.type === 'record')
+      ? `record:${p.date}`
+      : `quest:${p.questId}:${p.date}`;
+    if (seen.has(key)) {
+      ref.collection('pendingApprovals').doc(d.id).delete().catch(() => {});
+      return;
+    }
+    seen.add(key);
+    result.push(p);
+  });
+  return result;
 }
 
 // ═══════════════════════════════════════

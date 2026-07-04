@@ -7,6 +7,46 @@ const IMAGES = {
   avatar: 'images/avatar.png',
 };
 
+// 퀘스트 아이콘 이미지 경로 매핑 (없는 항목은 이모지 폴백)
+const QUEST_ICON_IMAGES = {
+  w1: 'images/quest_icon_w1.png',
+  w2: 'images/quest_icon_w2.png',
+  w3: 'images/quest_icon_w3.png',
+  w4: 'images/quest_icon_w4.png',
+  c1: 'images/quest_icon_c1.png',
+  c2: 'images/quest_icon_c2.png',
+  c3: 'images/quest_icon_c3.png',
+  c4: 'images/quest_icon_c4.png',
+  c5: 'images/quest_icon_c5.png',
+  c6: 'images/quest_icon_c6.png',
+  c7: 'images/quest_icon_c7.png',
+  c8: 'images/quest_icon_c8.png',
+  c9: 'images/quest_icon_c9.png',
+  c10: 'images/quest_icon_c10.png',
+  e1: 'images/quest_icon_e1.png',
+  e2: 'images/quest_icon_e2.png',
+  e3: 'images/quest_icon_e3.png',
+  e4: 'images/quest_icon_e4.png',
+  e5: 'images/quest_icon_e5.png',
+  r1: 'images/quest_icon_r1.png',
+  r2: 'images/quest_icon_r2.png',
+  r3: 'images/quest_icon_r3.png',
+};
+
+// 이미지가 있으면 <img>, 없으면 이모지 텍스트 반환
+function questIconHtml(q) {
+  const src = QUEST_ICON_IMAGES[q.id];
+  if (src) return `<img src="${src}" alt="${q.name}" style="width:100%;height:100%;object-fit:contain;">`;
+  return q.icon;
+}
+
+// 티어 배지 이미지 헬퍼 (lv 1~30 → tier 1~6)
+function tierBadgeHtml(lvInfo, size = '20px') {
+  const tier = Math.ceil(lvInfo.lv / 5);
+  const src = `images/badge_tier_${tier}.png`;
+  return `<img src="${src}" alt="${lvInfo.title}" style="width:${size};height:${size};object-fit:contain;vertical-align:middle;">`;
+}
+
 const QUEST_POOL = [
   // warmup
   {id:'w1',cat:'warmup',name:'취침 9시간 이상 확보',icon:'🌙',stars:1,desc:'작전명: 야간 호르몬 자동 분비 시스템 가동\n\n수면 중 성장호르몬이 최대치로 방출됩니다. 지정 시간 내 취침 완료 후 9시간 이상의 수면을 확보하십시오.',pts:100},
@@ -326,6 +366,7 @@ function getDefaultState() {
     mailbox:[],        // {id, title, msg, date, timestamp, read}
     rareCampaign:null, // {questId, startDate, notified} — 출현 시 최대 5일 유지
     pendingEvents:[],  // {type, vars} — 부모 화면에서 발생한 레벨업 등 이벤트, 홈 이동 시 표시
+    dailyAllClearDate:'', // 올클리어 팝업을 이미 띄운 날짜 (재실행 시 중복 방지)
   };
 }
 
