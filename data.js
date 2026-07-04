@@ -36,7 +36,7 @@ const QUEST_ICON_IMAGES = {
 // 이미지가 있으면 <img>, 없으면 이모지 텍스트 반환
 function questIconHtml(q) {
   const src = QUEST_ICON_IMAGES[q.id];
-  if (src) return `<img src="${src}" alt="${q.name}" style="width:100%;height:100%;object-fit:contain;">`;
+  if (src) return `<img src="${src}" alt="${q.name}" style="width:90%;height:90%;object-fit:contain;">`;
   return q.icon;
 }
 

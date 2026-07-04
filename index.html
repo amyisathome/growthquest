@@ -61,7 +61,7 @@
               <img id="tierBadgeEl" class="tier-badge-overlay" src="" alt="티어">
             </div>
           </div>
-          <div class="char-right" style="overflow:hidden;padding-left:13px;flex:1;min-width:0;">
+          <div class="char-right" style="overflow:hidden;min-width:0;">
             <div class="char-lv-rank">
               <div class="lv-badge" id="charLvBadge">LV.1</div>
               <div class="char-rank" id="charRank">4급 · 성장 전사</div>
@@ -207,19 +207,12 @@
 
   <!-- 하단 네비게이션 -->
   <div class="bottom-nav" id="bottomNav">
-    <div class="nav-item active" data-screen="home" onclick="switchScreen('home',this)">
-      <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg></span>홈
-    </div>
-    <div class="nav-item" data-screen="gacha" onclick="switchScreen('gacha',this)" style="position:relative;">
-      <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 8h18v12H3z" fill="currentColor"/><path d="M3 8l2-3h14l2 3M11 8h2v4h-2z" fill="currentColor" opacity=".6"/></svg></span>보상함
+    <div class="nav-item nav-img-1 active" data-screen="home" onclick="switchScreen('home',this)"></div>
+    <div class="nav-item nav-img-2" data-screen="gacha" onclick="switchScreen('gacha',this)" style="position:relative;">
       <span id="gachaBadge" style="display:none;position:absolute;top:0px;right:50%;transform:translateX(22px);background:var(--red,#f87171);color:#fff;font-size:10px;font-weight:800;border-radius:999px;min-width:16px;height:16px;line-height:16px;text-align:center;padding:0 3px;"></span>
     </div>
-    <div class="nav-item" data-screen="report" onclick="switchScreen('report',this)">
-      <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 4h9l3 3v13H6z"/><path d="M9 9h6M9 13h6"/></svg></span>리포트
-    </div>
-    <div class="nav-item" data-screen="parent" onclick="switchScreen('parent',this)">
-      <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 8l4 3 5-6 5 6 4-3-2 11H5z" fill="currentColor"/></svg></span>부모뷰
-    </div>
+    <div class="nav-item nav-img-3" data-screen="report" onclick="switchScreen('report',this)"></div>
+    <div class="nav-item nav-img-4" data-screen="parent" onclick="switchScreen('parent',this)"></div>
   </div>
 
   <!-- PIN 오버레이 -->

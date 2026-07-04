@@ -224,7 +224,7 @@ function getDailyQuests() {
   const exerciseQuest = isWeekend() ? [exPool[dow % exPool.length]] : [];
 
   // rare는 3개 제한과 무관하게 항상 추가, 나머지 슬롯으로 warmup/core 구성
-  const warmup = [QUEST_POOL.find(q => q.id === 'w2')];
+  const warmup = [QUEST_POOL.find(q => q.id === 'w2'), QUEST_POOL.find(q => q.id === 'w3')];
   const remaining = Math.max(0, 3 - exerciseQuest.length - 1);
   // 요일(0~6)이 아닌 날짜 기반 인덱스로 순회 — 로테이션 풀 전체가 빠짐없이 등장하도록
   const coreRotation = QUEST_POOL.filter(q => q.cat === 'core' && q.id !== 'c1');
@@ -307,7 +307,7 @@ function getDynamicNick() {
     if (q) catCount[q.cat] = (catCount[q.cat] || 0) + 1;
   });
 
-  const name = STATE.profile.name || '용사';
+  const name = STATE.profile.name || localStorage.getItem('gq_user_name') || '용사';
 
   // 이번 주 칭호가 아직 없을 때만 새로 뽑아서 저장 (확정 후 고정)
   if (!STATE.profile.currentNickname) {
@@ -562,13 +562,14 @@ function makeQuestCard(q, status) {
       <div style="display:flex;align-items:center;gap:5px;margin-bottom:2px;">
         <span class="q-name">${q.name}</span>${rareBadge}
       </div>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-        <span class="q-stars">${starsStr(q.stars)}</span>
-        ${badgeHtml}
-      </div>
       <div style="font-size:11px;color:var(--text4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${q.desc.split('\n\n')[0]}</div>
+      ${badgeHtml ? `<div style="margin-top:4px;">${badgeHtml}</div>` : ''}
     </div>
-    <div style="text-align:right;flex-shrink:0;"><div class="q-pts">+${q.pts}P</div>${giveUpBtn}</div>
+    <div style="text-align:right;flex-shrink:0;">
+      <div class="q-pts">+${q.pts}P</div>
+      <span class="q-stars">${starsStr(q.stars)}</span>
+      ${giveUpBtn}
+    </div>
   `;
   if (status === 'available') {
     div.onclick = () => openQuestModal(q.id);
