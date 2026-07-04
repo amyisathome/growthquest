@@ -65,11 +65,17 @@ function userRef() {
 // AUTH
 // ═══════════════════════════════════════
 
+// 반환값: true(기존 유저) / false(신규 유저) / null(확인 실패 — 네트워크 오류 등)
+// null을 false로 취급하면 기존 유저가 신규 온보딩을 타서 기존 데이터를 덮어쓰는 사고로 이어지므로
+// 호출부에서 반드시 null을 별도 처리해야 함
 async function fbCheckUserExists(name) {
   try {
     const doc = await db.collection('users').doc(name).get();
     return doc.exists;
-  } catch(e) { return false; }
+  } catch(e) {
+    console.error('[Firebase] 유저 확인 실패:', e);
+    return null;
+  }
 }
 
 // ═══════════════════════════════════════

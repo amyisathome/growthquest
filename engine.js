@@ -97,6 +97,14 @@ async function loginWithName() {
   setUid(name);
   const exists = await fbCheckUserExists(name);
 
+  if (exists === null) {
+    // 확인 실패(네트워크 오류 등) — 신규 유저로 잘못 판단해 기존 데이터를 덮어쓰는 사고를 막기 위해
+    // 온보딩으로 진행하지 않고 재시도 안내
+    showToast('네트워크 확인에 실패했습니다. 다시 시도해주세요.');
+    document.getElementById('loginName').disabled = false;
+    return;
+  }
+
   if (exists) {
     // 기존 유저 → 데이터 로드
     await loadState();
