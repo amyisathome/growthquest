@@ -210,7 +210,7 @@ body{
   cursor:pointer;transition:all .15s;position:relative;overflow:hidden;
 }
 .quest-card:active,.quest-card.pressed{opacity:.8;transform:scale(.97);}
-.quest-card.rare{border:2px solid var(--gold);background:linear-gradient(135deg,#4a3618,#33241a);box-shadow:inset 2px 2px 0 rgba(255,255,255,.12),3px 3px 0 var(--border),0 0 16px rgba(246,201,69,.25);}
+.quest-card.rare{border:2px solid var(--gold);box-shadow:inset 2px 2px 0 rgba(255,255,255,.12),3px 3px 0 var(--border),0 0 16px rgba(246,201,69,.25);}
 .quest-card.rare::before{content:'';position:absolute;top:0;left:0;width:30px;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:shineSweep 3.5s ease-in-out infinite;}
 .quest-card.done{opacity:.5;pointer-events:none;}
 .quest-card.pending{border:2px solid var(--cyan);}
@@ -230,8 +230,8 @@ body{
 .q-badge{font-family:'Press Start 2P',monospace;font-size:7px;padding:2px 4px;font-weight:700;flex-shrink:0;}
 .q-badge.pending{background:rgba(200,134,10,.2);color:var(--cyan);}
 .q-badge.approved{background:rgba(70,214,160,.2);color:var(--green);}
-.q-rare-badge{font-family:'Press Start 2P',monospace;font-size:7px;color:var(--border);background:var(--gold);padding:2px 4px;}
-.q-giveup-btn{margin-top:6px;background:rgba(255,107,107,.1);color:var(--red);font-size:10px;font-weight:700;border:1px solid rgba(255,107,107,.4);padding:3px 8px;cursor:pointer;font-family:'Noto Sans KR',sans-serif;}
+.q-rare-badge{font-family:'Press Start 2P',monospace;font-size:7px;color:var(--border);background:var(--gold);padding:2px 4px;text-shadow:none;}
+.q-giveup-btn{margin-top:6px;background:url('images/btn_bg_giveup.png');background-size:100% 100%;background-repeat:no-repeat;color:var(--red);font-size:10px;font-weight:700;border:none;padding:3px 8px;cursor:pointer;font-family:'Noto Sans KR',sans-serif;}
 .q-giveup-btn:active{opacity:.7;}
 
 /* ── 가챠 화면 ── */
@@ -277,6 +277,7 @@ body{
 .shop-cost{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--gold);}
 
 .shop-card.final{
+  border:2px solid var(--gold);
   box-shadow:0 0 20px rgba(246,201,69,.35);
   animation:finalGlow 2.2s ease-in-out infinite;
 }
@@ -286,11 +287,12 @@ body{
 @keyframes finalGlow{0%,100%{box-shadow:inset 2px 2px 0 rgba(255,255,255,.15),3px 3px 0 var(--border),0 0 16px rgba(246,201,69,.3);}50%{box-shadow:inset 2px 2px 0 rgba(255,255,255,.15),3px 3px 0 var(--border),0 0 28px rgba(246,201,69,.55);}}
 
 .shop-card.mid{
+  border:2px solid #c9d3e0;
   box-shadow:0 0 14px rgba(201,211,224,.35);
 }
 .shop-card.mid .shop-name{color:#e3e9f2;font-weight:900;}
 .shop-card.mid .shop-icon{filter:drop-shadow(0 0 5px rgba(201,211,224,.6));}
-.shop-btn{background:linear-gradient(var(--purple),var(--violet));color:#fff;font-size:14px;font-weight:700;border:2px solid var(--border);box-shadow:2px 2px 0 var(--border);padding:6px 12px;cursor:pointer;flex-shrink:0;font-family:'Noto Sans KR',sans-serif;}
+.shop-btn{background:url('images/btn_bg_exchange.png');background-size:100% 100%;background-repeat:no-repeat;color:#3a2c18;font-size:14px;font-weight:700;border:none;padding:6px 12px;cursor:pointer;flex-shrink:0;font-family:'Noto Sans KR',sans-serif;}
 .shop-btn:disabled{opacity:.35;cursor:not-allowed;}
 .shop-btn:active:not(:disabled){opacity:.7;}
 
@@ -324,7 +326,7 @@ body{
 .gr-field input,.gr-field select{width:100%;box-sizing:border-box;background:#33241a;border:2px solid #5a3a1a;color:#fff;font-size:14px;font-family:inherit;padding:7px 9px;min-width:0;}
 input[type="date"]{-webkit-appearance:none;appearance:none;}
 .gr-field input::-webkit-calendar-picker-indicator{filter:invert(.7);}
-.gr-savebtn{width:100%;background:linear-gradient(var(--purple),var(--violet));color:#fff;font-weight:700;font-size:14px;font-family:'Noto Sans KR',sans-serif;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000;border:2px solid var(--border);box-shadow:inset 2px 2px 0 rgba(255,255,255,.2),3px 3px 0 var(--border);padding:10px;cursor:pointer;}
+.gr-savebtn{width:100%;background:url('images/btn_bg_save.png');background-size:100% 100%;background-repeat:no-repeat;color:#3a2c18;font-weight:700;font-size:14px;font-family:'Noto Sans KR',sans-serif;border:none;padding:10px;cursor:pointer;}
 .gr-savebtn:active{opacity:.7;}
 .gr-toast{text-align:center;font-size:11px;color:var(--green);font-weight:700;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000;margin-top:6px;min-height:14px;}
 
