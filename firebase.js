@@ -110,6 +110,7 @@ function _serializeCore(state) {
     // parentUnlocked는 세션 전용 상태 — 저장하면 재접속 시 PIN 없이 부모 화면에 진입 가능해져 저장하지 않음
     mailbox:           state.mailbox         || [],
     rareCampaign:      state.rareCampaign    || null,
+    manualQuestOverride: state.manualQuestOverride || null,
     pendingEvents:     state.pendingEvents   || [],
     dailyAllClearDate: state.dailyAllClearDate || '',
   };
@@ -148,6 +149,7 @@ function _deserializeCore(core) {
     parentUnlocked:    false, // 항상 잠금 상태로 시작 (저장값 무시)
     mailbox:           src.mailbox           || [],
     rareCampaign:      src.rareCampaign      || null,
+    manualQuestOverride: src.manualQuestOverride || null,
     pendingEvents:     src.pendingEvents     || [],
     dailyAllClearDate: src.dailyAllClearDate || '',
     _meta:             core._meta            || { migrations: [] },

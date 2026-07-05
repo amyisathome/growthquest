@@ -182,14 +182,17 @@ function getQuestStatusToday(questId) {
 // ═══════════════════════════════════════
 // DAILY QUEST SELECTION
 // ═══════════════════════════════════════
+// ── 일일 퀘스트 구성 원칙 ──
+// 하루 정확히 3개 슬롯으로 고정:
+//   슬롯1(매일 고정): 우유(c1)
+//   슬롯2: 레어 활성 시 → 레어 / 주말 → 성장호르몬 주사(w2) / 평일 → 영양(core) 로테이션
+//   슬롯3: 주말 → 운동(exercise) 로테이션 / 평일 → 웜업(취침 w1·스트레칭 w4) 로테이션
+// 부모 지정(manualQuestOverride)이 오늘 날짜로 존재하면 위 자동 구성을 무시하고 지정된 목록만 노출.
 function getDailyQuests() {
-  const missDays = calcMissDays();
-  const rareChance = Math.min(0.5, 0.12 + missDays * 0.08);
-  const dow = new Date().getDay();
   const t = today();
-  const rarePool = QUEST_POOL.filter(q => q.cat === 'rare');
+  const dayIdx = Math.floor(new Date(t).getTime() / 86400000); // 날짜 기반 인덱스 — 로테이션 풀 전체 순회
 
-  // 진행 중인 레어 캠페인이 있으면 완료/5일 경과 여부 체크 후 만료 처리
+  // ── 1. 레어 캠페인 만료 처리 (완료했거나 5일 경과 시 종료)
   if (STATE.rareCampaign) {
     const daysSinceStart = Math.floor((new Date(t) - new Date(STATE.rareCampaign.startDate)) / 86400000);
     const completed = (STATE.questLog||[]).some(l => l.questId === STATE.rareCampaign.questId && l.date >= STATE.rareCampaign.startDate);
@@ -199,47 +202,73 @@ function getDailyQuests() {
     }
   }
 
-  // 캠페인이 없을 때만 하루 1회 새 레어 출현 여부 판정 (당첨 시 최대 5일 유지)
+  // ── 2. 부모 지정 오버라이드 — 오늘 날짜와 일치할 때만 유효 (다음날 자동 소멸)
+  const ov = STATE.manualQuestOverride;
+  if (ov && ov.date === t && Array.isArray(ov.questIds) && ov.questIds.length > 0) {
+    const picked = ov.questIds
+      .map(id => QUEST_POOL.find(q => q.id === id))
+      .filter(Boolean);
+    if (picked.length > 0) return categorizeQuests(picked);
+  }
+
+  // ── 3. 레어 출현 판정 — 캠페인 없을 때 하루 1회, 결석일수록 확률 증가 (기본 12%, 최대 50%)
   if (!STATE.rareCampaign && (!STATE.dailyRoll || STATE.dailyRoll.date !== t)) {
     STATE.dailyRoll = { date: t };
+    const missDays = calcMissDays();
+    const rareChance = Math.min(0.5, 0.12 + missDays * 0.08);
     if (Math.random() < rareChance) {
-      const picked = rarePool[Math.floor(Math.random() * rarePool.length)];
-      STATE.rareCampaign = { questId: picked.id, startDate: t, notified: false };
+      const rarePool = QUEST_POOL.filter(q => q.cat === 'rare');
+      const pickedRare = rarePool[Math.floor(Math.random() * rarePool.length)];
+      STATE.rareCampaign = { questId: pickedRare.id, startDate: t, notified: false };
     }
     saveState();
   }
-
   const rareQuest = STATE.rareCampaign
-    ? [QUEST_POOL.find(q => q.id === STATE.rareCampaign.questId)].filter(Boolean)
-    : [];
+    ? QUEST_POOL.find(q => q.id === STATE.rareCampaign.questId) || null
+    : null;
 
-  // rare 출현 시 캠페인 시작일에 최초 1회만 팝업 알림
-  if (STATE.rareCampaign && !STATE.rareCampaign.notified && rareQuest[0]) {
+  // 레어 출현 시 캠페인 시작일에 최초 1회만 팝업 알림 (실제 노출되는 날에만 발동)
+  if (STATE.rareCampaign && !STATE.rareCampaign.notified && rareQuest) {
     STATE.rareCampaign.notified = true;
     saveState();
-    setTimeout(() => pushEvent('rareQuestAppear', { questName: rareQuest[0].name }), 800);
+    setTimeout(() => pushEvent('rareQuestAppear', { questName: rareQuest.name }), 800);
   }
 
-  const exPool = QUEST_POOL.filter(q => q.cat === 'exercise');
-  const exerciseQuest = isWeekend() ? [exPool[dow % exPool.length]] : [];
+  // ── 4. 하루 3슬롯 구성
+  const slots = [];
 
-  // rare는 3개 제한과 무관하게 항상 추가, 나머지 슬롯으로 warmup/core 구성
-  const warmup = [QUEST_POOL.find(q => q.id === 'w2'), QUEST_POOL.find(q => q.id === 'w3')];
-  const remaining = Math.max(0, 3 - exerciseQuest.length - 1);
-  // 요일(0~6)이 아닌 날짜 기반 인덱스로 순회 — 로테이션 풀 전체가 빠짐없이 등장하도록
-  const coreRotation = QUEST_POOL.filter(q => q.cat === 'core' && q.id !== 'c1');
-  const dayIdx = Math.floor(new Date(t).getTime() / 86400000);
-  const corePool = [
-    QUEST_POOL.find(q => q.id === 'c1'),
-    ...[coreRotation[dayIdx % coreRotation.length]].filter(Boolean),
-  ];
-  const core = corePool.slice(0, remaining);
+  // 슬롯1 — 우유: 매일 고정
+  slots.push(QUEST_POOL.find(q => q.id === 'c1'));
 
+  // 슬롯2 — 레어 > (주말) 성장호르몬 주사 > (평일) 영양 로테이션
+  if (rareQuest) {
+    slots.push(rareQuest);
+  } else if (isWeekend()) {
+    slots.push(QUEST_POOL.find(q => q.id === 'w2'));
+  } else {
+    const coreRotation = QUEST_POOL.filter(q => q.cat === 'core' && q.id !== 'c1');
+    slots.push(coreRotation[dayIdx % coreRotation.length]);
+  }
+
+  // 슬롯3 — (주말) 운동 로테이션 / (평일) 웜업 로테이션(취침·스트레칭 격일)
+  if (isWeekend()) {
+    const exPool = QUEST_POOL.filter(q => q.cat === 'exercise');
+    slots.push(exPool[dayIdx % exPool.length]);
+  } else {
+    const warmupRotation = ['w1', 'w4'].map(id => QUEST_POOL.find(q => q.id === id)).filter(Boolean);
+    slots.push(warmupRotation[dayIdx % warmupRotation.length]);
+  }
+
+  return categorizeQuests(slots.filter(Boolean));
+}
+
+// 퀘스트 배열을 홈 화면 섹션 구조 {warmup, core, exercise, rare}로 분류
+function categorizeQuests(quests) {
   return {
-    warmup: warmup.filter(Boolean),
-    core,
-    exercise: exerciseQuest,
-    rare: rareQuest,
+    warmup:   quests.filter(q => q.cat === 'warmup'),
+    core:     quests.filter(q => q.cat === 'core'),
+    exercise: quests.filter(q => q.cat === 'exercise'),
+    rare:     quests.filter(q => q.cat === 'rare'),
   };
 }
 
@@ -359,9 +388,9 @@ function renderTopbar() {
 
 function renderStoryCard() {
   const t = today();
-  if (!STATE.profile.todayStory || STATE.profile.todayStory.date !== t) {
+  if (!STATE.profile.todayStory || STATE.profile.todayStory.date !== t || STATE.profile.todayStory.v !== STORY_POOL_VERSION) {
     const story = getStoryByStreak(STATE.profile.streak || 0);
-    STATE.profile.todayStory = { date: t, icon: story.icon, title: story.title, msg: story.msg };
+    STATE.profile.todayStory = { date: t, v: STORY_POOL_VERSION, icon: story.icon, title: story.title, msg: story.msg };
     saveState();
   }
   const s = STATE.profile.todayStory;
@@ -562,7 +591,7 @@ function makeQuestCard(q, status) {
       <div style="display:flex;align-items:center;gap:5px;margin-bottom:2px;">
         <span class="q-name">${q.name}</span>${rareBadge}
       </div>
-      <div style="font-size:11px;color:var(--text4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${q.desc.split('\n\n')[0]}</div>
+      <div style="font-size:11px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${q.desc.split('\n\n')[0]}</div>
       ${badgeHtml ? `<div style="margin-top:4px;">${badgeHtml}</div>` : ''}
     </div>
     <div style="text-align:right;flex-shrink:0;">
@@ -708,8 +737,8 @@ function drawCharts() {
   const hData = getWeeklyAvgData(STATE.heightHistory).map(d => ({ ...d, act: cumulativeAt(timeline, d.date) }));
   const wData = getWeeklyAvgData(STATE.weightHistory);
 
-  if (hData.length >= 1) drawLineChart('heightChart', hData, '#ffd76a', true, 'cm');
-  if (wData.length >= 1) drawLineChart('weightChart', wData, '#ff9d8a', false, 'kg');
+  if (hData.length >= 1) drawLineChart('heightChart', hData, '#9a6400', true, 'cm');
+  if (wData.length >= 1) drawLineChart('weightChart', wData, '#93361f', false, 'kg');
 }
 
 function showChartTooltip(el, text) {
@@ -769,7 +798,7 @@ function drawLineChart(svgId, data, color, showActivity, unit) {
   // 가로 보조선 (세로축 라인/숫자는 없음)
   [yMin, yMin + yRange / 2, yMax].forEach(v => {
     const y = toY(v);
-    s += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.08)" stroke-width="1"/>`;
+    s += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="rgba(60,40,20,.18)" stroke-width="1"/>`;
   });
 
   // 누적 활동포인트 보조선 (보조축 0~5000 고정)
@@ -777,16 +806,18 @@ function drawLineChart(svgId, data, color, showActivity, unit) {
     const ACT_MIN = 0, ACT_MAX = 5000;
     const actVals = data.map(d => Math.min(d.act || 0, ACT_MAX));
     const ysA = actVals.map(p => padT + innerH * (1 - (p - ACT_MIN) / (ACT_MAX - ACT_MIN)));
-    s += `<polyline points="${xs.map((x, i) => `${x},${ysA[i]}`).join(' ')}" fill="none" stroke="#5ad1ff" stroke-width="1.5" stroke-dasharray="4 3" opacity=".7"/>`;
+    const actPoints = xs.map((x, i) => `${x},${ysA[i]}`).join(' ');
+    s += `<polyline points="${actPoints}" fill="none" stroke="#35602e" stroke-width="1.5" stroke-dasharray="4 3"/>`;
     xs.forEach((x, i) => {
-      s += `<circle cx="${x}" cy="${ysA[i]}" r="5" fill="#5ad1ff" opacity="0" style="cursor:pointer;" onclick="showChartTooltip(this,'누적 ${data[i].act||0}P (${data[i].label})')"/>`;
-      s += `<circle cx="${x}" cy="${ysA[i]}" r="2" fill="#5ad1ff" style="pointer-events:none;"/>`;
+      s += `<circle cx="${x}" cy="${ysA[i]}" r="5" fill="#4a7c42" opacity="0" style="cursor:pointer;" onclick="showChartTooltip(this,'누적 ${data[i].act||0}P (${data[i].label})')"/>`;
+      s += `<circle cx="${x}" cy="${ysA[i]}" r="2" fill="#35602e" style="pointer-events:none;"/>`;
     });
   }
 
   // 메인 라인
   if (n > 1) {
-    s += `<polyline points="${xs.map((x, i) => `${x},${ys[i]}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const linePoints = xs.map((x, i) => `${x},${ys[i]}`).join(' ');
+    s += `<polyline points="${linePoints}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
 
   // 데이터 포인트 — 값은 클릭했을 때만 툴팁으로 표시, 날짜는 점 아래 항상 표시(너무 가까우면 생략)
@@ -799,7 +830,7 @@ function drawLineChart(svgId, data, color, showActivity, unit) {
     s += `<circle cx="${x}" cy="${ys[i]}" r="9" fill="transparent" style="cursor:pointer;" onclick="showChartTooltip(this,'${data[i].value}${unit||''} (${data[i].label})')"/>`;
     s += `<circle cx="${x}" cy="${ys[i]}" r="${isLast ? 4 : 3}" fill="${color}" style="pointer-events:none;"/>`;
     if (isLast || x - lastLabelX >= MIN_LABEL_GAP) {
-      s += `<text x="${x}" y="${H - 6}" font-size="8" fill="#9694b8" text-anchor="${anchor}">${data[i].label}</text>`;
+      s += `<text x="${x}" y="${H - 6}" font-size="8" fill="#3a2c18" text-anchor="${anchor}">${data[i].label}</text>`;
       lastLabelX = x;
     }
   });
@@ -872,6 +903,40 @@ function renderParentScreen() {
       <div class="day-row"><span>이번주 이행일</span><span>${STATE.weekCycle.completedDays.length}일 / 7일</span></div>
       <div class="progress-track"><div class="progress-fill" style="width:${weekPct}%"></div></div>
       <div class="progress-label">${weekPct}% — 5일 이상이면 주간 보상!</div>
+    </div>
+  `;
+
+  // ①-2 오늘의 퀘스트 지정 — 자동 로테이션 대신 부모가 직접 오늘 퀘스트를 고정
+  const ov = STATE.manualQuestOverride;
+  const ovActive = !!(ov && ov.date === today() && (ov.questIds||[]).length > 0);
+  const catLabels = { warmup:'🌙 웜업', core:'🍚 영양', exercise:'🏃 운동 (기본: 주말)', rare:'⭐ 레어' };
+  html += `<div class="section-label" style="margin-top:18px;">🎯 오늘의 퀘스트 지정</div>`;
+  html += `
+    <div style="padding:12px 14px;background:rgba(255,255,255,.05);border-radius:14px;">
+      <div style="font-size:13px;color:var(--text3);margin-bottom:6px;line-height:1.5;">
+        ${ovActive
+          ? `현재 <b style="color:var(--gold);">부모 지정 적용 중</b> (${ov.questIds.length}개) — 내일부터는 자동 구성으로 복귀합니다.`
+          : `현재 <b>자동 구성 적용 중</b> — 아래에서 최대 3개를 선택해 오늘의 퀘스트를 직접 지정할 수 있습니다.`}
+      </div>`;
+  ['warmup','core','exercise','rare'].forEach(cat => {
+    const list = QUEST_POOL.filter(q => q.cat === cat);
+    if (list.length === 0) return;
+    html += `<div style="font-size:12px;font-weight:700;color:var(--text3);margin:10px 0 2px;">${catLabels[cat]}</div>`;
+    list.forEach(q => {
+      const checked = ovActive && ov.questIds.includes(q.id) ? 'checked' : '';
+      html += `
+        <label style="display:flex;align-items:center;gap:8px;padding:5px 2px;font-size:14px;cursor:pointer;">
+          <input type="checkbox" class="ovQuestChk" value="${q.id}" ${checked} onchange="limitOverridePicks(this)" style="width:16px;height:16px;accent-color:var(--gold);flex-shrink:0;">
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${q.icon} ${q.name}</span>
+          <span style="flex-shrink:0;font-size:12px;color:var(--gold);">+${q.pts}P</span>
+        </label>`;
+    });
+  });
+  html += `
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button onclick="applyQuestOverride()" style="flex:1;background:linear-gradient(135deg,var(--purple),var(--violet));color:#fff;font-size:14px;font-weight:700;border:none;border-radius:10px;padding:10px;cursor:pointer;">오늘 이걸로 고정</button>
+        ${ovActive ? `<button onclick="clearQuestOverride()" style="flex-shrink:0;background:rgba(248,113,113,.15);border:1px solid rgba(248,113,113,.4);color:#f87171;font-size:14px;font-weight:700;border-radius:10px;padding:10px 14px;cursor:pointer;">지정 취소</button>` : ''}
+      </div>
     </div>
   `;
 
@@ -973,6 +1038,36 @@ function renderParentScreen() {
   `;
 
   el.innerHTML = html;
+}
+
+// ═══════════════════════════════════════
+// PARENT QUEST OVERRIDE (오늘의 퀘스트 지정)
+// ═══════════════════════════════════════
+// 체크박스 최대 3개 제한
+function limitOverridePicks(chk) {
+  const checked = document.querySelectorAll('.ovQuestChk:checked');
+  if (checked.length > 3) {
+    chk.checked = false;
+    showToast('퀘스트는 최대 3개까지 지정할 수 있습니다.');
+  }
+}
+
+function applyQuestOverride() {
+  const ids = Array.from(document.querySelectorAll('.ovQuestChk:checked')).map(c => c.value);
+  if (ids.length === 0) { showToast('지정할 퀘스트를 1개 이상 선택해주세요.'); return; }
+  STATE.manualQuestOverride = { date: today(), questIds: ids };
+  saveState();
+  showToast(`[시스템] 오늘의 퀘스트 ${ids.length}개가 지정되었습니다.`);
+  renderParentScreen();
+  renderHomeScreen(); // 자녀 홈 즉시 반영 + 올클리어/가챠 상태 재판정
+}
+
+function clearQuestOverride() {
+  STATE.manualQuestOverride = null;
+  saveState();
+  showToast('[시스템] 지정이 해제되어 자동 구성으로 복귀합니다.');
+  renderParentScreen();
+  renderHomeScreen();
 }
 
 // ═══════════════════════════════════════
