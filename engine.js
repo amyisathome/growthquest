@@ -284,7 +284,26 @@ function getDailyQuests() {
     slots.push(warmupRotation[dayIdx % warmupRotation.length]);
   }
 
-  return categorizeQuests(slots.filter(Boolean));
+  // ── 5. 부모가 오늘 목록에서 제거한 퀘스트 걸러내기 (승인 기록과 무관, 오늘 노출만 제외)
+  const excluded = (STATE.excludedQuests && STATE.excludedQuests.date === t) ? STATE.excludedQuests.ids : [];
+  const finalSlots = slots.filter(Boolean).filter(q => !excluded.includes(q.id));
+
+  return categorizeQuests(finalSlots);
+}
+
+// 부모뷰에서 오늘의 퀘스트 목록 중 하나를 즉시 제거(승인 기록/포인트에는 영향 없음)
+function removeQuestFromToday(questId) {
+  const t = today();
+  if (!STATE.excludedQuests || STATE.excludedQuests.date !== t) {
+    STATE.excludedQuests = { date: t, ids: [] };
+  }
+  if (!STATE.excludedQuests.ids.includes(questId)) {
+    STATE.excludedQuests.ids.push(questId);
+  }
+  saveState();
+  showToast('[시스템] 오늘의 퀘스트 목록에서 제거되었습니다.');
+  renderParentScreen();
+  renderHomeScreen();
 }
 
 // 퀘스트 배열을 홈 화면 섹션 구조 {warmup, core, exercise, rare}로 분류
@@ -932,6 +951,26 @@ function renderParentScreen() {
       <div class="progress-label">${weekPct}% — 5일 이상이면 주간 보상!</div>
     </div>
   `;
+
+  // ①-1 오늘의 퀘스트 목록에서 제거 — 승인 기록/포인트와 무관하게 오늘 노출만 제외
+  const {warmup: todayWarmup, core: todayCore, exercise: todayExercise, rare: todayRare} = getDailyQuests();
+  const todayBoardQuests = [...todayWarmup, ...todayCore, ...todayExercise, ...todayRare]
+    .filter(q => getQuestStatusToday(q.id) === 'available');
+  html += `<div class="section-label" style="margin-top:18px;">🗑️ 오늘의 퀘스트 목록에서 제거</div>`;
+  if (todayBoardQuests.length === 0) {
+    html += `<div style="text-align:center;color:var(--text4);font-size:15px;padding:14px;">오늘 목록에 남은 퀘스트가 없습니다.</div>`;
+  } else {
+    html += `<div style="padding:6px 14px;background:rgba(255,255,255,.05);border-radius:14px;">`;
+    todayBoardQuests.forEach(q => {
+      html += `
+        <div style="display:flex;align-items:center;gap:8px;padding:7px 2px;font-size:14px;">
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${q.icon} ${q.name}</span>
+          <span style="flex-shrink:0;font-size:12px;color:var(--gold);">+${q.pts}P</span>
+          <button onclick="removeQuestFromToday('${q.id}')" style="flex-shrink:0;background:rgba(248,113,113,.15);border:1px solid rgba(248,113,113,.4);color:#f87171;font-size:12px;font-weight:700;border-radius:8px;padding:5px 9px;cursor:pointer;">제거</button>
+        </div>`;
+    });
+    html += `</div>`;
+  }
 
   // ①-2 오늘의 퀘스트 지정 — 자동 로테이션 대신 부모가 직접 오늘 퀘스트를 고정
   const ov = STATE.manualQuestOverride;
