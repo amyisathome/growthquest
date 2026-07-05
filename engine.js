@@ -18,11 +18,18 @@ let eventShowing = false;
 // ═══════════════════════════════════════
 // PERSISTENCE (Firebase)
 // ═══════════════════════════════════════
+let saveDisabled = false; // 로드 실패 시 true — 빈 상태로 서버를 덮어쓰는 사고 방지
 function saveState() {
+  if (saveDisabled) { console.warn('[저장 차단] 데이터 로드 실패 상태 — 저장하지 않음'); return; }
   fbSaveState(STATE);
 }
 async function loadState() {
   const remote = await fbLoadState();
+  if (remote && remote.__loadError) {
+    saveDisabled = true;
+    alert('데이터를 불러오지 못했습니다.\n네트워크 확인 후 앱을 다시 실행해주세요.\n(데이터 보호를 위해 저장이 잠시 중단됩니다)');
+    return;
+  }
   if (remote) {
     STATE = {...getDefaultState(), ...remote};
     // 기존 유저 joinDate 소급 적용
@@ -32,6 +39,7 @@ async function loadState() {
     }
     STATE._meta = STATE._meta || { migrations: [] };
     cleanupDuplicateRecordRewards();
+    repairEarnedPoints();
   } else {
     try {
       const raw = localStorage.getItem('growthquest_v2');
@@ -68,6 +76,22 @@ function cleanupDuplicateRecordRewards() {
   STATE.profile.totalEarnedPoints = Math.max(0, (STATE.profile.totalEarnedPoints || 0) - deducted);
   saveState();
   console.log(`[정리] 중복 신체기록 보상 ${removed.length}건 제거, ${deducted}P 회수`);
+}
+
+// 누적 획득 포인트(경험치 기준값)가 잔여 포인트 + 상점 사용액보다 작으면 복구
+// (과거 정리 로직의 과다 차감, 누적치 미저장 계정 등으로 경험치가 실제보다 낮게 표시되던 오류)
+function repairEarnedPoints() {
+  const allItems = [...SHOP_ITEMS.daily, ...SHOP_ITEMS.mid, ...SHOP_ITEMS.final];
+  const spent = (STATE.purchasedItems || []).reduce((sum, pi) => {
+    const it = allItems.find(i => i.id === pi.itemId);
+    return sum + (it ? it.cost : 0);
+  }, 0);
+  const minEarned = (STATE.profile.points || 0) + spent;
+  if ((STATE.profile.totalEarnedPoints || 0) < minEarned) {
+    console.log(`[정리] 누적 포인트 복구: ${STATE.profile.totalEarnedPoints||0} → ${minEarned}`);
+    STATE.profile.totalEarnedPoints = minEarned;
+    saveState();
+  }
 }
 
 // ═══════════════════════════════════════
@@ -131,6 +155,7 @@ function finishOnboard() {
   if (!isNaN(h) && h > 0) { const d = today(); STATE.heightHistory.push({date: d, value: h}); fbSetHeight(d, h); }
   if (!isNaN(w) && w > 0) { const d = today(); STATE.weightHistory.push({date: d, value: w}); fbSetWeight(d, w); }
   saveState();
+  fbSavePin(pin);
   document.getElementById('onboard').classList.add('hidden');
   render();
 }
@@ -488,6 +513,8 @@ function renderHomeScreen() {
     if(i < filled){ cls += i < SEG*0.4 ? ' on' : i < SEG*0.7 ? ' on-c' : ' on-g'; }
     return `<div class="${cls}"></div>`;
   }).join('');
+  // 빛줄기 스윕이 채워진 칸까지만 지나가도록 채움 비율 전달
+  xpTrack.style.setProperty('--xp-fill', (filled / SEG * 100) + '%');
   if (xp.nextLv) {
     document.getElementById('xpLabel').textContent = '다음 진급까지 남은 경험치';
     document.getElementById('xpNext').textContent = `${xp.current.toLocaleString()} / ${xp.needed.toLocaleString()}P`;
@@ -1031,6 +1058,17 @@ function renderParentScreen() {
         <button onclick="changePin()" style="flex-shrink:0;background:linear-gradient(135deg,var(--purple),var(--violet));color:#fff;font-size:15px;font-weight:700;border:none;border-radius:10px;padding:8px 13px;cursor:pointer;">변경</button>
       </div>
       <div style="margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,255,255,.1);">
+        <div style="font-size:13px;color:var(--text3);margin-bottom:10px;">누적 포인트를 직접 수정합니다. (현재: ${(STATE.profile.totalEarnedPoints||0).toLocaleString()}P)</div>
+        <div style="display:flex;gap:8px;box-sizing:border-box;width:100%;">
+          <input id="manualPoints" type="number" placeholder="누적 포인트 값" style="flex:1;min-width:0;box-sizing:border-box;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);border-radius:9px;padding:8px;color:#fff;font-size:16px;font-family:inherit;">
+          <button onclick="setPointsManually()" style="flex-shrink:0;background:linear-gradient(135deg,var(--purple),var(--violet));color:#fff;font-size:15px;font-weight:700;border:none;border-radius:10px;padding:8px 13px;cursor:pointer;">설정</button>
+        </div>
+      </div>
+      <div style="margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,255,255,.1);">
+        <div style="font-size:13px;color:var(--text3);margin-bottom:10px;">오늘 승인된 퀘스트 기록을 모두 삭제합니다. (포인트도 함께 차감)</div>
+        <button onclick="clearTodayQuestLog()" style="width:100%;background:rgba(248,113,113,.15);border:1px solid rgba(248,113,113,.4);color:#f87171;font-size:15px;font-weight:700;border-radius:10px;padding:10px;cursor:pointer;">오늘의 퀘스트 기록 삭제</button>
+      </div>
+      <div style="margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,255,255,.1);">
         <div style="font-size:13px;color:var(--text3);margin-bottom:10px;">⚠️ 모든 데이터(퀘스트 기록, 포인트, 신체 기록 등)가 삭제됩니다.</div>
         <button onclick="resetAllData()" style="width:100%;background:linear-gradient(135deg,#c0392b,#e74c3c);color:#fff;font-size:15px;font-weight:700;border:none;border-radius:10px;padding:10px;cursor:pointer;">🗑️ 데이터 초기화</button>
       </div>
@@ -1146,6 +1184,7 @@ function changePin() {
   if (np.length !== 4 || isNaN(np)) { showToast('PIN은 4자리 숫자여야 해요'); return; }
   STATE.profile.pin = np;
   saveState();
+  fbSavePin(np);
   showToast('PIN이 변경됐어요! 🔐');
   renderParentScreen();
 }
@@ -1265,6 +1304,7 @@ async function submitQuest() {
     if (fid) approvalEntry.id = fid;
     STATE.pendingApprovals.push(approvalEntry);
     saveState();
+    if (window.fxQuestClear) fxQuestClear();
   } catch(e) {
     console.error('[submitQuest] 오류:', e);
   } finally {
@@ -1414,6 +1454,40 @@ function rejectRecord(approvalId) {
     showToast('[시스템] 신체 기록 보상이 반려되었습니다.');
     renderParentScreen();
   }
+}
+
+function setPointsManually() {
+  const input = document.getElementById('manualPoints');
+  const val = Number(input.value);
+  if (!input.value || isNaN(val) || val < 0) { showToast('올바른 포인트 값을 입력해주세요.'); return; }
+  if (!confirm(`누적 포인트를 ${val.toLocaleString()}P로 설정하시겠습니까?`)) return;
+  STATE.profile.points = val;
+  STATE.profile.totalEarnedPoints = val;
+  saveState();
+  showToast(`[시스템] 누적 포인트가 ${val.toLocaleString()}P로 설정되었습니다.`);
+  renderParentScreen();
+  renderHomeScreen();
+}
+
+function clearTodayQuestLog() {
+  const t = today();
+  const todayEntries = (STATE.questLog||[]).filter(l => l.date === t);
+  if (todayEntries.length === 0) { showToast('오늘 삭제할 퀘스트 기록이 없습니다.'); return; }
+  if (!confirm(`오늘 승인된 퀘스트 기록 ${todayEntries.length}건을 삭제하면 포인트가 차감됩니다. 삭제하시겠습니까?`)) return;
+  todayEntries.forEach(entry => {
+    STATE.profile.points = Math.max(0, (STATE.profile.points||0) - (entry.pointsAwarded||0));
+    STATE.profile.totalEarnedPoints = Math.max(0, (STATE.profile.totalEarnedPoints||0) - (entry.pointsAwarded||0));
+    if (entry._fid) fbRemoveQuestLog(entry._fid);
+    else fbRemoveQuestLogByTimestamp(entry.timestamp);
+  });
+  STATE.questLog = (STATE.questLog||[]).filter(l => l.date !== t);
+  STATE.gachaQueue = Math.max(0, (STATE.gachaQueue||0) - (STATE.profile.gachaGivenDate === t ? 1 : 0));
+  STATE.profile.gachaGivenDate = '';
+  STATE.dailyAllClearDate = '';
+  saveState();
+  showToast('[시스템] 오늘의 퀘스트 기록이 모두 삭제되었습니다.');
+  renderParentScreen();
+  renderHomeScreen();
 }
 
 function deleteQuestLog(timestamp) {

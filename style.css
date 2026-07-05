@@ -186,9 +186,19 @@ body{
 .xp-next{font-family:'Press Start 2P',monospace;font-size:8px;color:#f5e6c8;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000;}
 .xp-track{position:absolute;left:5.76%;right:6.5%;top:85.8%;height:5.3%;display:flex;gap:1.33%;background:none;border:none;box-shadow:none;padding:0;}
 .xp-seg{flex:1;background:#2a1d14;border:1px solid #4a3624;}
-.xp-seg.on{background:linear-gradient(180deg,var(--purple),var(--violet));box-shadow:0 0 5px rgba(200,134,10,.5);}
-.xp-seg.on-c{background:linear-gradient(180deg,var(--cyan),#c8860a);box-shadow:0 0 4px rgba(200,134,10,.4);}
-.xp-seg.on-g{background:linear-gradient(180deg,var(--green),#2fa87c);}
+.xp-seg.on{--glow:rgba(240,160,40,.75);background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 45%),linear-gradient(160deg,#ffd76a 0%,#f0a830 45%,#b8640a 100%);}
+.xp-seg.on-c{--glow:rgba(255,210,90,.75);background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 45%),linear-gradient(160deg,#fff0b0 0%,#f5c542 45%,#c8860a 100%);}
+.xp-seg.on-g{--glow:rgba(80,230,170,.75);background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0) 45%),linear-gradient(160deg,#a8ffd9 0%,#46d6a0 45%,#1f8f68 100%);}
+.xp-seg.on,.xp-seg.on-c,.xp-seg.on-g{animation:xpGlow 2.2s ease-in-out infinite;}
+@keyframes xpGlow{
+  0%,100%{box-shadow:0 0 3px var(--glow);filter:brightness(1);}
+  50%{box-shadow:0 0 8px var(--glow),0 0 16px var(--glow);filter:brightness(1.35) saturate(1.2);}
+}
+.xp-track::after{content:'';position:absolute;top:-2px;bottom:-2px;left:0;width:var(--xp-fill,0%);pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(255,245,200,.55) 50%,transparent 70%);background-size:250% 100%;animation:xpShine 3.5s ease-in-out infinite;mix-blend-mode:screen;}
+@keyframes xpShine{
+  0%{background-position:130% 0;}
+  55%,100%{background-position:-130% 0;}
+}
 .quest-today{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:6px;font-size:13px;color:var(--text3);}
 .quest-today b{color:var(--green);}
 .levelup-flash{animation:lvflash .8s ease-out;}
@@ -231,7 +241,7 @@ body{
 .q-badge.pending{background:rgba(200,134,10,.2);color:var(--cyan);}
 .q-badge.approved{background:rgba(70,214,160,.2);color:var(--green);}
 .q-rare-badge{font-family:'Press Start 2P',monospace;font-size:7px;color:var(--border);background:var(--gold);padding:2px 4px;text-shadow:none;}
-.q-giveup-btn{margin-top:6px;background:#18130f url('images/btn_bg_giveup.png') center/contain no-repeat;color:#3a2c18;font-size:10px;font-weight:700;border:none;padding:3px 8px;cursor:pointer;font-family:'Noto Sans KR',sans-serif;}
+.q-giveup-btn{margin-top:6px;border:none;background:url('images/btn_bg_giveup.png') center/100% 100% no-repeat;height:28px;aspect-ratio:180/79;color:#3a2c18;font-size:10px;font-weight:700;padding:0;cursor:pointer;font-family:'Noto Sans KR',sans-serif;text-shadow:none;}
 .q-giveup-btn:active{opacity:.7;}
 
 /* ── 가챠 화면 ── */
@@ -292,7 +302,7 @@ body{
 }
 .shop-card.mid .shop-name{color:#e3e9f2;font-weight:900;}
 .shop-card.mid .shop-icon{filter:drop-shadow(0 0 5px rgba(201,211,224,.6));}
-.shop-btn{background:#17130f url('images/btn_bg_exchange.png') center/contain no-repeat;color:#3a2c18;font-size:14px;font-weight:700;border:none;padding:6px 12px;cursor:pointer;flex-shrink:0;font-family:'Noto Sans KR',sans-serif;}
+.shop-btn{border:none;background:url('images/btn_bg_exchange.png') center/100% 100% no-repeat;height:27px;aspect-ratio:220/82;color:#3a2c18;font-size:12px;font-weight:700;padding:0;cursor:pointer;flex-shrink:0;font-family:'Noto Sans KR',sans-serif;text-shadow:none;}
 .shop-btn:disabled{opacity:.35;cursor:not-allowed;}
 .shop-btn:active:not(:disabled){opacity:.7;}
 
@@ -326,7 +336,7 @@ body{
 .gr-field input,.gr-field select{width:100%;box-sizing:border-box;background:#33241a;border:2px solid #5a3a1a;color:#fff;font-size:14px;font-family:inherit;padding:7px 9px;min-width:0;}
 input[type="date"]{-webkit-appearance:none;appearance:none;}
 .gr-field input::-webkit-calendar-picker-indicator{filter:invert(.7);}
-.gr-savebtn{width:100%;background:#0d0806 url('images/btn_bg_save.png') center/contain no-repeat;color:#3a2c18;font-weight:700;font-size:14px;font-family:'Noto Sans KR',sans-serif;border:none;padding:10px;cursor:pointer;}
+.gr-savebtn{width:100%;border:none;background:url('images/btn_bg_save.png') center/100% 100% no-repeat;aspect-ratio:900/82;color:#3a2c18;font-weight:700;font-size:14px;font-family:'Noto Sans KR',sans-serif;padding:0;cursor:pointer;text-shadow:none;}
 .gr-savebtn:active{opacity:.7;}
 .gr-toast{text-align:center;font-size:11px;color:var(--green);font-weight:700;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000;margin-top:6px;min-height:14px;}
 
@@ -433,3 +443,26 @@ input[type="date"]{-webkit-appearance:none;appearance:none;}
 
 /* ── 보상함 텍스트 테두리 ── */
 #screen-gacha, #screen-gacha *{text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000;}
+#screen-gacha .shop-btn{text-shadow:none;}
+
+/* ── 화려한 이펙트 레이어 ── */
+#fxLayer{position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden;}
+.fx-spark{position:absolute;transform:translate(-50%,-50%);animation:fxSpark .6s ease-out forwards;text-shadow:0 0 6px rgba(255,215,106,.9);}
+@keyframes fxSpark{
+  0%{transform:translate(-50%,-50%) scale(.4);opacity:1;}
+  100%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.2) rotate(90deg);opacity:0;}
+}
+.fx-confetti{position:absolute;top:-12px;border-radius:2px;animation:fxFall linear forwards;box-shadow:0 0 4px rgba(255,255,255,.4);}
+@keyframes fxFall{
+  0%{transform:translate(0,0) rotate(0);opacity:1;}
+  85%{opacity:1;}
+  100%{transform:translate(var(--drift),105vh) rotate(var(--spin));opacity:0;}
+}
+.fx-flash{position:absolute;inset:0;background:radial-gradient(circle at 50% 42%,rgba(255,235,150,.95),rgba(246,201,69,.55) 45%,rgba(246,201,69,0) 75%);mix-blend-mode:screen;animation:fxFlash 1s ease-out forwards;}
+@keyframes fxFlash{
+  0%{opacity:0;}
+  12%{opacity:1;}
+  30%{opacity:.25;}
+  45%{opacity:.85;}
+  100%{opacity:0;}
+}

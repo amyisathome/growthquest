@@ -86,10 +86,11 @@ async function fbCheckUserExists(name) {
 function _serializeCore(state) {
   const p = state.profile || {};
   // profile: 유저 기본정보만
+  // pin은 여기 포함하지 않음 — 일반 저장(전체 덮어쓰기) 시 다른 기기의 오래된 pin이
+  // 최신 pin을 되돌리는 버그가 있어, pin은 fbSavePin()으로만 기록
   const profile = {
     name:             p.name             || '',
     joinDate:         p.joinDate         || '',
-    pin:              p.pin              || '',
     avatar:           p.avatar           || null,
   };
   // gameState: 게임 진행 상태 전체
@@ -161,9 +162,19 @@ async function fbSaveState(state) {
     const core = _serializeCore(state);
     // _meta 병합 (migrations 플래그 보존)
     core._meta = state._meta || { migrations: [] };
-    await userRef().set(core);
+    // merge:true — profile.pin 등 이 문서에 없는 필드를 지우지 않도록 병합 저장
+    await userRef().set(core, { merge: true });
   } catch(e) {
     console.error('[Firebase] 저장 실패:', e);
+  }
+}
+
+// PIN 전용 저장 — 온보딩/PIN 변경 시에만 호출 (일반 saveState는 pin을 건드리지 않음)
+async function fbSavePin(pin) {
+  try {
+    await userRef().set({ profile: { pin: pin || '' } }, { merge: true });
+  } catch(e) {
+    console.error('[Firebase] PIN 저장 실패:', e);
   }
 }
 
@@ -249,7 +260,9 @@ async function fbLoadState() {
     };
   } catch(e) {
     console.error('[Firebase] 불러오기 실패:', e);
-    return null;
+    // null(문서 없음 = 신규 유저)과 구분되는 에러 마커 —
+    // 로드 실패 상태에서 저장하면 기본값(0P)이 서버 데이터를 덮어쓰므로 호출부에서 저장을 차단해야 함
+    return { __loadError: true };
   }
 }
 

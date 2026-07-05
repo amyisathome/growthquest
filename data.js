@@ -417,10 +417,12 @@ function drawGachaReward() {
 //   (대박/럭키 등급은 위클리 보너스 풀에서만 등장)
 // ==========================================
 
-// 데일리 가챠 풀 — 평타/꽝만 존재
+// 데일리 가챠 풀 — 대박(실물)/럭키도 낮은 확률로 등장
 const GACHA_POOL_DAILY = {
-  common: { rate: 0.75, label: '평타', pointsRange: [100, 200] },
-  miss:   { rate: 0.25, label: '꽝',   points: 50 },
+  jackpot: { rate: 0.08, label: '대박', type: 'physical' }, // GACHA_REWARDS에서 랜덤 1개
+  rare:    { rate: 0.14, label: '럭키', points: 300 },
+  common:  { rate: 0.58, label: '평타', pointsRange: [100, 200] },
+  miss:    { rate: 0.20, label: '꽝',   points: 50 },
 };
 
 // 위클리 보너스 가챠 풀 — 7일 풀클리어 달성일 한정

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jakes-journey-v5';
+const CACHE_NAME = 'jakes-journey-v12';
 const PRECACHE_URLS = [
   './',
   './index.html',
