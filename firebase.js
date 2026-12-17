@@ -44,8 +44,48 @@ firebase.initializeApp(firebaseConfig);
 
 const db      = firebase.firestore();
 const storage = firebase.storage();
+const auth    = firebase.auth();
 
 const SCHEMA_VERSION = 2;
+
+// ═══════════════════════════════════════
+// AUTH — 익명 로그인
+// ═══════════════════════════════════════
+// 보안 규칙이 "로그인한 사용자만" 허용으로 바뀌었으므로, 앱은 기기마다 익명 계정으로 로그인해 둔다.
+// (uid는 데이터 경로에 쓰지 않음 — 데이터 키는 기존 그대로 users/{이름})
+let _authPromise = null;
+
+async function _signInAnonymouslyWithRetry() {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const cred = await auth.signInAnonymously();
+      return cred.user;
+    } catch(e) {
+      console.error('[Firebase] 익명 로그인 실패(' + (i + 1) + '/2):', e);
+      if (i === 0) await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+  return null;
+}
+
+// 로그인 준비 완료까지 기다리는 함수 — 모든 Firestore/Storage 호출 앞에서 await
+function fbAuthReady() {
+  if (_authPromise) return _authPromise;
+  _authPromise = new Promise((resolve) => {
+    let unsub = () => {};
+    unsub = auth.onAuthStateChanged(async (user) => {
+      unsub();
+      resolve(user || await _signInAnonymouslyWithRetry());
+    }, async (err) => {
+      console.error('[Firebase] 인증 상태 확인 실패:', err);
+      resolve(await _signInAnonymouslyWithRetry());
+    });
+  }).then(user => {
+    if (!user) _authPromise = null; // 로그인 실패 — 다음 호출에서 재시도
+    return user;
+  });
+  return _authPromise;
+}
 
 // ═══════════════════════════════════════
 // HELPERS
@@ -70,6 +110,7 @@ function userRef() {
 // 호출부에서 반드시 null을 별도 처리해야 함
 async function fbCheckUserExists(name) {
   try {
+    await fbAuthReady();
     const doc = await db.collection('users').doc(name).get();
     return doc.exists;
   } catch(e) {
@@ -159,6 +200,7 @@ function _deserializeCore(core) {
 
 async function fbSaveState(state) {
   try {
+    await fbAuthReady();
     const core = _serializeCore(state);
     // _meta 병합 (migrations 플래그 보존)
     core._meta = state._meta || { migrations: [] };
@@ -172,6 +214,7 @@ async function fbSaveState(state) {
 // PIN 전용 저장 — 온보딩/PIN 변경 시에만 호출 (일반 saveState는 pin을 건드리지 않음)
 async function fbSavePin(pin) {
   try {
+    await fbAuthReady();
     await userRef().set({ profile: { pin: pin || '' } }, { merge: true });
   } catch(e) {
     console.error('[Firebase] PIN 저장 실패:', e);
@@ -181,6 +224,7 @@ async function fbSavePin(pin) {
 // gachaQueue만 재확인 (기기 간 동기화 — 높은 값 우선)
 async function fbSyncGachaQueue() {
   try {
+    await fbAuthReady();
     const doc = await userRef().get();
     if (doc.exists) {
       const core = doc.data();
@@ -192,6 +236,7 @@ async function fbSyncGachaQueue() {
 
 async function fbLoadState() {
   try {
+    await fbAuthReady();
     const ref = userRef();
     const [coreDoc, questSnap, measureSnap, heightSnap, weightSnap,
            pendingSnap, rewardSnap] = await Promise.all([
@@ -296,6 +341,7 @@ function _dedupePendingApprovals(ref, pendingSnap) {
 // 루트 배열 → 서브컬렉션 마이그레이션만 (heights/weights는 건드리지 않음)
 async function _migrateRootArrays(ref, core) {
   try {
+    await fbAuthReady();
     const batch = db.batch();
 
     (core.questLog || []).forEach(e => {
@@ -334,6 +380,7 @@ async function _migrateRootArrays(ref, core) {
 
 async function fbAddQuestLog(entry) {
   try {
+    await fbAuthReady();
     await userRef().collection('questLog').add({
       questId:       entry.questId,
       date:          entry.date,
@@ -346,12 +393,14 @@ async function fbAddQuestLog(entry) {
 
 async function fbRemoveQuestLog(fid) {
   try {
+    await fbAuthReady();
     await userRef().collection('questLog').doc(fid).delete();
   } catch(e) { console.error('[Firebase] questLog 삭제 실패:', e); }
 }
 
 async function fbRemoveQuestLogByTimestamp(ts) {
   try {
+    await fbAuthReady();
     const snap = await userRef().collection('questLog').where('timestamp', '==', ts).get();
     const batch = db.batch();
     snap.docs.forEach(d => batch.delete(d.ref));
@@ -365,6 +414,7 @@ async function fbRemoveQuestLogByTimestamp(ts) {
 
 async function fbSetHeight(date, value) {
   try {
+    await fbAuthReady();
     await userRef().collection('bodyMeasurements').doc(date).set(
       { date, height: value, recordedAt: Date.now() },
       { merge: true }
@@ -374,6 +424,7 @@ async function fbSetHeight(date, value) {
 
 async function fbSetWeight(date, value) {
   try {
+    await fbAuthReady();
     await userRef().collection('bodyMeasurements').doc(date).set(
       { date, weight: value, recordedAt: Date.now() },
       { merge: true }
@@ -387,6 +438,7 @@ async function fbSetWeight(date, value) {
 
 async function fbAddPendingApproval(entry) {
   try {
+    await fbAuthReady();
     const doc = await userRef().collection('pendingApprovals').add({
       type:        entry.type      || 'quest',
       questId:     entry.questId   || null,
@@ -406,6 +458,7 @@ async function fbAddPendingApproval(entry) {
 
 async function fbRemovePendingApproval(firestoreId) {
   try {
+    await fbAuthReady();
     await userRef().collection('pendingApprovals').doc(firestoreId).delete();
   } catch(e) { console.error('[Firebase] pendingApproval 삭제 실패:', e); }
 }
@@ -416,6 +469,7 @@ async function fbRemovePendingApproval(firestoreId) {
 
 async function fbAddReward(entry) {
   try {
+    await fbAuthReady();
     await userRef().collection('rewards').add({
       icon:      entry.icon,
       name:      entry.name,
@@ -428,6 +482,7 @@ async function fbAddReward(entry) {
 
 async function fbRemoveReward(fid) {
   try {
+    await fbAuthReady();
     await userRef().collection('rewards').doc(fid).delete();
   } catch(e) { console.error('[Firebase] reward 삭제 실패:', e); }
 }
@@ -437,6 +492,7 @@ async function fbRemoveReward(fid) {
 // ═══════════════════════════════════════
 
 async function fbResetUser() {
+  await fbAuthReady();
   const ref = userRef();
   const collections = ['questLog', 'bodyMeasurements', 'pendingApprovals', 'rewards',
                        'heights', 'weights']; // heights/weights: 구버전 잔존 대비
@@ -455,6 +511,7 @@ async function fbResetUser() {
 // ═══════════════════════════════════════
 
 async function uploadPhoto(dataUrl, approvalId) {
+  await fbAuthReady();
   const ref = storage.ref(`photos/${getUid()}/${approvalId}`);
   await ref.putString(dataUrl, 'data_url');
   return await ref.getDownloadURL();
